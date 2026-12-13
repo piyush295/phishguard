@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PhishGuard — Message Scam Check Karo</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh}
+  .wrap{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+  header{text-align:center;padding:28px 0 18px}
+  header h1{font-size:2.4rem;letter-spacing:.5px}
+  header h1 span{color:#38bdf8}
+  header p{color:#94a3b8;margin-top:8px;font-size:1.05rem}
+  .card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:20px;margin-top:18px}
+  label{font-weight:600;display:block;margin-bottom:8px}
+  textarea{width:100%;min-height:150px;border-radius:12px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;padding:14px;font-size:1rem;resize:vertical}
+  textarea:focus{outline:2px solid #38bdf8}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+  button{border:0;border-radius:10px;padding:12px 20px;font-size:1rem;font-weight:700;cursor:pointer}
+  .primary{background:#0284c7;color:#fff;flex:1;min-width:180px}
+  .primary:hover{background:#0369a1}
+  .ghost{background:#334155;color:#e2e8f0}
+  .ghost:hover{background:#475569}
+  .examples{margin-top:14px;color:#94a3b8;font-size:.92rem}
+  .examples button{padding:7px 12px;font-size:.88rem;margin:6px 6px 0 0}
+  #result{display:none}
+  .score-wrap{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+  .gauge{width:140px;height:140px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0f172a;border:10px solid #334155;flex-shrink:0}
+  .gauge b{font-size:2.2rem;line-height:1}
+  .gauge small{color:#94a3b8}
+  .verdict{font-size:1.5rem;font-weight:800}
+  .advice{color:#cbd5e1;margin-top:6px;line-height:1.5}
+  ul.reasons{margin:16px 0 0 20px;line-height:1.7}
+  .tag{display:inline-block;background:#334155;border-radius:999px;padding:3px 11px;font-size:.82rem;margin:4px 4px 0 0}
+  footer{text-align:center;color:#64748b;margin-top:28px;font-size:.9rem;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🛡️ Phish<span>Guard</span></h1>
+    <p>Email, SMS ya WhatsApp message paste karo — 2 second me pata karo scam hai ya safe.</p>
+  </header>
+  <div class="card">
+    <label for="msg">Suspicious message yahan paste karo</label>
+    <textarea id="msg" placeholder="Example: Dear customer, your bank account will be blocked today. Update KYC immediately: http://bit.ly/kyc-update ..."></textarea>
+    <div class="row">
+      <button class="primary" id="checkBtn">🔍 Risk Check Karo</button>
+      <button class="ghost" id="clearBtn">Clear</button>
+    </div>
+    <div class="examples">Try karo:
+      <button class="ghost" data-ex="0">Bank KYC scam</button>
+      <button class="ghost" data-ex="1">Lottery scam</button>
+      <button class="ghost" data-ex="2">APK scam</button>
+      <button class="ghost" data-ex="3">Safe message</button>
+    </div>
+  </div>
+  <div class="card" id="result" aria-live="polite">
+    <div class="score-wrap">
+      <div class="gauge" id="gauge"><b id="score">0</b><small>/ 100 risk</small></div>
+      <div>
+        <div class="verdict" id="verdict"></div>
+        <p class="advice" id="advice"></p>
+        <div id="tags"></div>
+      </div>
+    </div>
+    <ul class="reasons" id="reasons"></ul>
+  </div>
+  <footer>
+    PhishGuard sirf ek helper hai — final faisla hamesha khud soch kar lo.<br>
+    OTP, PIN ya password kabhi kisi ke saath share mat karo. Fraud ho to 1930 par call karo / cybercrime.gov.in par report karo.
+  </footer>
+</div>
+<script>
+const EXAMPLES = [
+  "Dear Customer, your SBI account will be BLOCKED today! Update your KYC immediately to avoid suspension. Click here: http://sbi-kyc-update.xyz/verify and enter your OTP now. -SBI Bank",
+  "Congratulations! You have WON Rs 25,00,000 in KBC Lucky Draw. Claim your prize urgently, offer expires in 2 hours. Pay processing fee and share bank details: https://bit.ly/kbc-prize-claim",
+  "Sir, your electricity bill is pending. Power will be cut tonight at 9 PM. Download this APK file to pay immediately and call on 9876543210. http://tinyurl.com/bill-pay-apk",
+  "Hi Rahul, kal subah 10 baje team meeting hai office me. Apni presentation le aana. Dhanyavaad!"
+];
+const SHORTENERS = ["bit.ly","tinyurl.com","t.co","goo.gl","ow.ly","is.gd","cutt.ly","rb.gy","shorturl.at","rebrand.ly"];
+const TRUSTED = ["google.com","youtube.com","wikipedia.org","gov.in","nic.in","sbi.co.in","hdfcbank.com","icicibank.com","amazon.in","flipkart.com","paytm.com","phonepe.com","npci.org.in","rbi.org.in","cybercrime.gov.in"];
+const BRANDS = ["sbi","hdfc","icici","axis","kotak","paytm","phonepe","gpay","google pay","amazon","flipkart","kbc","uidai","aadhaar","pan card","income tax","irctc","lic","jio","airtel"];
+function analyze(text){
+  const t = text.toLowerCase();
+  let score = 0; const reasons = []; const tags = [];
+  const add = (pts, tag, reason) => { score += pts; tags.push(tag); reasons.push(reason); };
+  const urls = text.match(/https?:\/\/[^\s]+|www\.[^\s]+/gi) || [];
+  const bareDomains = text.match(/\b[a-z0-9-]+\.(xyz|top|click|link|online|site|info|buzz|work|live|icu|monster)\b/gi) || [];
+  urls.forEach(u => {
+    let host = "";
+    try { host = new URL(u.startsWith("http") ? u : "http://" + u).hostname.toLowerCase(); } catch(e){}
+    if (SHORTENERS.some(s => host.endsWith(s)))
+      add(25, "Shortened link", "Link chhota (shortened) hai — asli website chhupi hui hai, ye scam me bahut common hai: " + u);
+    else if (host && !TRUSTED.some(d => host === d || host.endsWith("." + d))) {
+      if (/\d{1,3}(\.\d{1,3}){3}/.test(host))
+        add(30, "IP-address link", "Link me website ke naam ki jagah number (IP address) hai — asli company aisa nahi karti.");
+      else
+        add(15, "Unknown website", "Link kisi jaani-pehchani official website ka nahi lagta: " + host);
+    }
+    if (u.startsWith("http://"))
+      add(8, "Not secure (http)", "Link secure (https) nahi hai — bank/company ke asli link hamesha https hote hain.");
+    BRANDS.forEach(b => {
+      const key = b.replace(/[^a-z]/g,"");
+      if (host.includes(key) && !TRUSTED.some(d => host.endsWith(d)))
+        add(25, "Fake brand website", "Link me '" + b.toUpperCase() + "' ka naam hai lekin ye unki official website nahi hai — nakli page ho sakta hai.");
+    });
+  });
+  if (!urls.length && bareDomains.length)
+    add(15, "Suspicious domain", "Message me ajeeb si website di hai (" + bareDomains[0] + ") — aisi ending wali sites aksar scam hoti hain.");
+  const urgency = ["urgent","immediately","right now","today itself","expires","last chance","within 24 hours","within 2 hours","account will be blocked","account blocked","suspended","will be closed","power will be cut","disconnected","legal action","arrest","turant","abhi karo","band ho jayega","block ho jayega"];
+  const urg = urgency.filter(w => t.includes(w));
+  if (urg.length) add(Math.min(10 + urg.length * 6, 28), "Urgency / darr", "Message me jaldi aur darr wala dabav hai ('" + urg[0] + "') — scammer sochne ka time nahi dena chahta.");
+  if (/\botp\b/.test(t)) add(25, "OTP manga", "OTP manga gaya hai — bank/company kabhi OTP nahi mangti. OTP dena matlab paisa gaya.");
+  if (/(pin|cvv|password|atm card|card number)/.test(t)) add(25, "PIN/password manga", "PIN, CVV ya password manga gaya hai — ye kabhi kisi ko mat do.");
+  if (/(kyc|aadhaar|pan card).{0,40}(update|verify|expire|pending|complete)/.test(t) || /(update|verify).{0,20}(kyc|aadhaar)/.test(t))
+    add(20, "KYC update jhansa", "KYC/Aadhaar update ke naam par link bheja gaya hai — asli KYC bank branch ya official app se hota hai.");
+  if (/\.apk\b/.test(t) || /(download|install).{0,25}(app|apk|file)/.test(t))
+    add(28, "APK / app download", "APK ya app download karne ko kaha gaya hai — isse phone hack ho sakta hai. Sirf Play Store se app lo.");
+  if (/(won|winner|lottery|lucky draw|prize|reward|cashback|free money|jeet|inaam)/.test(t))
+    add(20, "Prize / lottery lalach", "Prize/lottery jeetne ka lalach diya gaya hai — bina ticket ke inaam nahi milta, ye classic scam hai.");
+  if (/(processing fee|registration fee|pay .{0,15}fee|advance payment|security deposit)/.test(t))
+    add(18, "Pehle paisa mango", "Pehle fee/paisa manga ja raha hai — asli inaam ya job ke liye pehle paisa nahi manga jata.");
+  if (/(refund|money back).{0,30}(click|link|enter|upi|pin)/.test(t))
+    add(18, "Refund scam", "Refund ke naam par link/UPI PIN manga gaya hai — refund lene ke liye PIN kabhi nahi lagta.");
+  if (/(dear customer|dear user|valued customer)/.test(t))
+    add(8, "Generic greeting", "Naam ki jagah 'Dear Customer' likha hai — asli bank aksar aapka naam likhta hai.");
+  const brandMention = BRANDS.find(b => t.includes(b));
+  if (brandMention && urls.length && !urls.some(u => TRUSTED.some(d => u.toLowerCase().includes(d))))
+    add(12, "Sender mismatch", "Message '" + brandMention.toUpperCase() + "' ke naam se hai lekin link unki official site ka nahi hai — sender nakli ho sakta hai.");
+  if (/[6-9]\d{9}/.test(text))
+    add(10, "Personal mobile number", "Personal mobile number par call/WhatsApp karne ko kaha gaya hai — company apne official number se baat karti hai.");
+  if (/(do not tell|don't tell|kisi ko mat bata|secret|gupt)/.test(t))
+    add(15, "Chhupane ko kaha", "'Kisi ko mat batao' kaha gaya hai — scammer chahta hai aap kisi se salaah na lo.");
+  const caps = (text.match(/\b[A-Z]{4,}\b/g) || []).length;
+  if (caps >= 3) add(6, "Zyada CAPS", "Bahut zyada bade akshar (CAPS) me chillaya gaya hai — professional message aisa nahi hota.");
+  if ((text.match(/!/g) || []).length >= 3) add(5, "Zyada ! marks", "Bahut saare '!' lage hain — dabav banane ki koshish lagti hai.");
+  score = Math.min(score, 100);
+  return { score, reasons, tags: [...new Set(tags)] };
+}
+function show(text){
+  const r = analyze(text);
+  const result = document.getElementById("result");
+  result.style.display = "block";
+  document.getElementById("score").textContent = r.score;
+  const gauge = document.getElementById("gauge");
+  const verdict = document.getElementById("verdict");
+  const advice = document.getElementById("advice");
+  let color, v, a;
+  if (r.score >= 60){ color = "#f87171"; v = "🚨 Bahut Khatra — Scam Lagta Hai!"; a = "Is message par bilkul bharosa mat karo. Link mat kholo, OTP/paisa mat do. Sender ko block karke 1930 par report karo."; }
+  else if (r.score >= 30){ color = "#facc15"; v = "⚠️ Savdhaan — Shak Hai"; a = "Kuch cheezein gadbad lagti hain. Link kholne se pehle official app/website ya bank ke official number se khud confirm karo."; }
+  else if (r.score > 0){ color = "#a3e635"; v = "🟢 Kam Risk"; a = "Badi gadbad nahi mili, phir bhi OTP/PIN kabhi share mat karo aur paiso wale kaam official app se hi karo."; }
+  else { color = "#4ade80"; v = "✅ Safe Lagta Hai"; a = "Koi scam wala signal nahi mila. Phir bhi anjaan link aur OTP ke mamle me hamesha savdhaan raho."; }
+  gauge.style.borderColor = color;
+  verdict.textContent = v; verdict.style.color = color;
+  advice.textContent = a;
+  document.getElementById("tags").innerHTML = r.tags.map(x => '<span class="tag">' + x + "</span>").join("");
+  document.getElementById("reasons").innerHTML =
+    (r.reasons.length ? r.reasons : ["Koi khatre wala signal nahi mila."]).map(x => "<li>" + x + "</li>").join("");
+  result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+document.getElementById("checkBtn").addEventListener("click", () => {
+  const text = document.getElementById("msg").value.trim();
+  if (!text){ alert("Pehle message paste karo."); return; }
+  show(text);
+});
+document.getElementById("clearBtn").addEventListener("click", () => {
+  document.getElementById("msg").value = "";
+  document.getElementById("result").style.display = "none";
+});
+document.querySelectorAll("[data-ex]").forEach(btn => btn.addEventListener("click", () => {
+  const text = EXAMPLES[+btn.dataset.ex];
+  document.getElementById("msg").value = text;
+  show(text);
+}));
+</script>
+</body>
+</html>
